@@ -1,0 +1,23 @@
+# secrets: never commit
+.env
+*.env
+!.env.example
+
+# your own data, logs, snapshots
+user/
+*.log
+
+# downloaded at install
+bridge/data/*/
+ps5/bin/
+ps5/build/
+
+# python / editors / OS
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

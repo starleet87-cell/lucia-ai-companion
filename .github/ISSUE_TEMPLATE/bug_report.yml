@@ -1,0 +1,36 @@
+name: Bug report
+description: Something doesn't work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Please don't post your `.env`, API keys, IP addresses or anything personal.
+        Questions about jailbreaking or getting the game will be closed (see DISCLAIMER.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: input
+    id: setup
+    attributes:
+      label: Setup
+      placeholder: "Lucia 0.1.0, Windows 11, claude-cli, PS5 FW 13.60, game 01.002.001"
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `lucia doctor`
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Last lines of user/bridge.log (remove anything personal)
+      render: text

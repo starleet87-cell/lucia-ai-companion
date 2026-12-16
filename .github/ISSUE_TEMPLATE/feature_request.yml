@@ -1,0 +1,21 @@
+name: Feature idea
+description: Something Lucia could do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should Lucia do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why, or when would you use it?
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Project rules
+      options:
+        - label: It's for offline story mode, and doesn't need jailbreak or game-file content
+          required: true

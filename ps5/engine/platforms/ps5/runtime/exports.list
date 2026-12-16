@@ -1,0 +1,6 @@
+/* The symbols a PS5 mod image exports in .dynsym, for the loader (shvi_elf_find_export): the runtime entry
+ * points and hook thunks. Passed with -Wl,--dynamic-list by shvi_add_mod. --export-dynamic exported all
+ * ~24,500 symbols (libc++ included): 4 MB of .dynsym/.dynstr, so the image no longer fit in the game's mmap. */
+{
+  shvi_ps5_*;
+};

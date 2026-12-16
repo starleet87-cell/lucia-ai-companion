@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(lucia_companion CXX C)
+set(SHVI_ROOT_DIR ${CMAKE_CURRENT_LIST_DIR}/../engine)
+include(${SHVI_ROOT_DIR}/sdk/cmake/ShviMod.cmake)
+# SceAudioOut: Lucia's voice through the PS5 speakers (resolved in GTA's own libSceAudioOut at load time)
+shvi_add_mod(lucia_companion SOURCES ${CMAKE_CURRENT_LIST_DIR}/lucia_companion.cpp LIBS SceAudioOut NO_INSTALL)

@@ -1,0 +1,43 @@
+name: Weekly release PR
+
+# Every Monday: if develop has changes main doesn't, open (or refresh) a pull request develop -> main that bumps
+# VERSION and adds the week's merged pull requests to CHANGELOG.md. A maintainer reviews and merges it; merging
+# runs release.yml. Nothing is merged automatically.
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+      - name: Prepare
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git fetch origin main
+          if [ -z "$(git log --oneline origin/main..origin/develop)" ]; then
+            echo "Nothing new on develop this week."; exit 0
+          fi
+          python3 scripts/next_release.py > notes.md
+          VERSION="$(cat VERSION)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "release/v$VERSION"
+          git add VERSION CHANGELOG.md
+          git commit -m "Release v$VERSION"
+          git push -f origin "release/v$VERSION"
+          if gh pr view "release/v$VERSION" --json number >/dev/null 2>&1; then
+            gh pr edit "release/v$VERSION" --body-file notes.md
+          else
+            gh pr create --base main --head "release/v$VERSION" --title "Release v$VERSION" --body-file notes.md
+          fi

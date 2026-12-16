@@ -1,0 +1,50 @@
+name: Release
+
+# When a "Release vX.Y.Z" pull request is merged into main: build the console files, tag vX.Y.Z, publish a GitHub
+# release with the files + SHA256SUMS (the installer downloads them from here), and bring develop up to date.
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Toolchain (ps5-payload-dev SDK v0.50, LLVM 18)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang-18 lld-18 cmake make wget unzip
+          wget -q https://github.com/ps5-payload-dev/sdk/releases/download/v0.50/ps5-payload-sdk.zip
+          sudo unzip -q -d /opt ps5-payload-sdk.zip
+      - name: Build console files
+        env:
+          PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
+          LLVM_CONFIG: llvm-config-18
+        run: ./ps5/build.sh
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="$(cat VERSION)"; TAG="v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already released"; exit 0; fi
+          python3 scripts/next_release.py --notes-only > notes.md
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "Lucia $TAG" --notes-file notes.md \
+            ps5/bin/lucia_companion.elf ps5/bin/shvi_memprobe.elf ps5/bin/SHA256SUMS
+      - name: Bring develop up to date
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git fetch origin develop
+          if ! { git merge-base --is-ancestor origin/develop HEAD && git push origin HEAD:develop; }; then
+            gh pr create --base develop --head main --title "Sync main into develop after v$(cat VERSION)" \
+              --body "Brings the release commit back into develop." || true
+          fi

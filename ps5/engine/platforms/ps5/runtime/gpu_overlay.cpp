@@ -1,0 +1,268 @@
+// The GPU overlay. See gpu_overlay.h.
+#include "gpu_overlay.h"
+
+#include "draw.h"
+#include "runtime.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+
+namespace shvi::ps5::gpu {
+namespace {
+
+template <class T>
+void Put(std::uint8_t* p, std::size_t off, T v) {
+    std::memcpy(p + off, &v, sizeof v);
+}
+
+// Log lines without snprintf: on game threads the image's libc dispatch pointers are not safe.
+struct Line {
+    char buf[200];
+    std::size_t n = 0;
+    Line& S(const char* s) {
+        while (*s && n < sizeof buf - 1) buf[n++] = *s++;
+        return *this;
+    }
+    Line& X(std::uint64_t v) {
+        S("0x");
+        int d = 15;
+        while (d > 0 && !((v >> (4 * d)) & 0xF)) --d;
+        for (; d >= 0 && n < sizeof buf - 1; --d) buf[n++] = "0123456789abcdef"[(v >> (4 * d)) & 0xF];
+        return *this;
+    }
+    const char* C() {
+        buf[n] = '\0';
+        return buf;
+    }
+};
+
+}  // namespace
+
+void BuildTSharp(const std::uint32_t tmpl[8], std::uint64_t va, std::uint32_t w, std::uint32_t h, std::uint32_t out[8]) {
+    const std::uint32_t wm1 = w - 1, hm1 = h - 1;
+    out[0] = static_cast<std::uint32_t>(va >> 8);                       // BASE_ADDRESS[39:8]
+    out[1] = static_cast<std::uint32_t>((va >> 40) & 0xFF)              // BASE_ADDRESS_HI
+             | (kGfx10Rgba8Unorm << 20)                                 // FORMAT, MIN_LOD 0
+             | ((wm1 & 3u) << 30);                                      // WIDTH_LO
+    out[2] = ((wm1 >> 2) & 0xFFFu)                                      // WIDTH_HI
+             | ((hm1 & 0x3FFFu) << 14)                                  // HEIGHT
+             | (tmpl[2] & 0x80000000u);                                 // RESOURCE_LEVEL as the game sets it
+    out[3] = 0xFACu                                                     // DST_SEL X, Y, Z, W
+             | (0u << 12) | (0u << 16)                                  // BASE_LEVEL 0, LAST_LEVEL 0
+             | (0u << 20)                                               // SW_MODE: linear
+             | (9u << 28);                                              // TYPE: 2D
+    out[4] = 0;                                                         // depth 1, array 1
+    out[5] = tmpl[5] & 0xFFFFFF00u;                                     // the game's tail bits, no mip fields
+    out[6] = 0;                                                         // no metadata / compression
+    out[7] = 0;
+}
+
+void PatchTexture(std::uint8_t obj[0x80], std::uint64_t self, std::uint64_t pixels, std::uint64_t tsharp,
+                  std::uint32_t w, std::uint32_t h) {
+    const std::uint32_t bytes = w * h * 4;
+    Put<std::uint32_t>(obj, 0x08, bytes / 4);
+    Put<std::uint16_t>(obj, 0x0C, 4);                    // bytes per element
+    Put<std::uint64_t>(obj, 0x18, pixels);
+    Put<std::uint64_t>(obj, 0x28, self + 0x60);          // the view the draw binds
+    Put<std::uint16_t>(obj, 0x38, static_cast<std::uint16_t>(w));
+    Put<std::uint16_t>(obj, 0x3A, static_cast<std::uint16_t>(h));
+    Put<std::uint16_t>(obj, 0x3C, 1);                    // depth
+    obj[0x3E] = 1;                                       // levels
+    obj[0x3F] = static_cast<std::uint8_t>(kDxgiRgba8);
+    obj[0x43] &= 0x7F;                                   // not sRGB
+    Put<std::uint32_t>(obj, 0x54, bytes);
+    Put<std::uint64_t>(obj, 0x68, self);                 // the view's texture
+    Put<std::uint64_t>(obj, 0x78, tsharp);               // the view's descriptor
+}
+
+void WriteItem(std::uint8_t item[kItemBytes], std::uint64_t tex, float x1, float y1, float x2, float y2,
+               std::uint32_t rgba, float u1, float v1, float u2, float v2) {
+    std::memset(item, 0, kItemBytes);
+    Put<std::uint64_t>(item, 0, tex);
+    Put<std::int32_t>(item, 8, -1);
+    Put<float>(item, 12, x1);
+    Put<float>(item, 16, y1);
+    Put<float>(item, 20, x2);
+    Put<float>(item, 24, y2);
+    Put<float>(item, 28, 0.0f);                          // rotation
+    Put<std::uint32_t>(item, 32, 0);                     // render id 0: the screen
+    Put<std::uint32_t>(item, 40, 2);
+    // 0xRRGGBBAA -> bytes r, g, b, a
+    Put<std::uint32_t>(item, 44, (rgba >> 24) | ((rgba >> 8) & 0xFF00u) | ((rgba << 8) & 0xFF0000u) | (rgba << 24));
+    Put<std::int32_t>(item, 48, -1);                     // no world anchor
+    Put<std::uint32_t>(item, 52, kOrderAfterHud);
+    Put<std::uint16_t>(item, 56, 0x0104);                // sprite
+    Put<float>(item, 64, u1);
+    Put<float>(item, 68, v1);
+    Put<float>(item, 72, u2);
+    Put<float>(item, 76, v2);
+}
+
+Box FrameBounds(const draw::Frame& f, std::uint32_t w, std::uint32_t h, int pad) {
+    const float W = static_cast<float>(w), H = static_cast<float>(h);
+    float x0 = W, y0 = H, x1 = 0, y1 = 0;
+    for (const draw::Item& it : f) {
+        if ((it.rgba & 0xFF) == 0) continue;
+        float a0, b0, a1, b1;
+        if (it.kind == draw::Item::Kind::Rect) {
+            if (it.w <= 0 || it.h <= 0) continue;
+            a0 = it.x * W, b0 = it.y * H, a1 = (it.x + it.w) * W, b1 = (it.y + it.h) * H;
+        } else {
+            const float px = it.scale * H * kTextScale;
+            if (!(px >= 1.0f) || it.text.empty()) continue;
+            const float tw = TextWidthPx(it.text, px, it.font);
+            a0 = it.x * W;
+            if (it.align == 1) a0 -= tw * 0.5f;
+            else if (it.align == 2) a0 -= tw;
+            a1 = a0 + tw, b0 = it.y * H, b1 = b0 + px * 1.5f;
+        }
+        x0 = std::min(x0, a0), y0 = std::min(y0, b0), x1 = std::max(x1, a1), y1 = std::max(y1, b1);
+    }
+    Box b;
+    if (x1 <= x0 || y1 <= y0) return b;
+    b.x0 = std::max(0, static_cast<int>(std::floor(x0)) - pad);
+    b.y0 = std::max(0, static_cast<int>(std::floor(y0)) - pad);
+    b.x1 = std::min(static_cast<int>(w), static_cast<int>(std::ceil(x1)) + pad);
+    b.y1 = std::min(static_cast<int>(h), static_cast<int>(std::ceil(y1)) + pad);
+    if (b.Empty()) b = Box{};
+    return b;
+}
+
+std::uint64_t FrameHash(const draw::Frame& f) {
+    std::uint64_t hsh = 0xCBF29CE484222325ull;
+    auto mix = [&](const void* p, std::size_t n) {
+        const auto* c = static_cast<const std::uint8_t*>(p);
+        for (std::size_t i = 0; i < n; ++i) hsh = (hsh ^ c[i]) * 0x100000001B3ull;
+    };
+    for (const draw::Item& it : f) {
+        const std::uint8_t kind = static_cast<std::uint8_t>(it.kind);
+        const float v[5] = {it.x, it.y, it.w, it.h, it.scale};
+        const std::int32_t e[3] = {it.align, it.font, static_cast<std::int32_t>(it.text.size())};
+        mix(&kind, 1), mix(v, sizeof v), mix(&it.rgba, 4), mix(e, sizeof e), mix(it.text.data(), it.text.size());
+    }
+    return hsh ^ f.size();
+}
+
+bool Overlay::Init(const Env& env) {
+    env_ = env;
+    if (!env.gpuMem || env.gpuMemSize < kMinBlockBytes || !env.list || !env.listIndex || !env.lock || !env.acquire ||
+        !env.release || !env.lookup) {
+        Log("gpu-overlay: not available (no GPU memory or an unresolved list/lock/lookup); the flip overlay draws");
+        return false;
+    }
+    const std::uint64_t tmpl = env.lookup(kTemplateTxd, kTemplateName);
+    if (!tmpl) {
+        Log("gpu-overlay: the template texture is not loaded yet");
+        return false;
+    }
+    std::uint64_t tmplT = 0;
+    std::memcpy(&tmplT, reinterpret_cast<const void*>(tmpl + 0x78), 8);
+    if (!tmplT) {
+        Log("gpu-overlay: the template texture has no descriptor");
+        return false;
+    }
+    std::uint32_t tw[8];
+    std::memcpy(tw, reinterpret_cast<const void*>(tmplT), sizeof tw);
+    texH_ = TexHeightFor(env.gpuMemSize);
+    texBytes_ = std::uint64_t(kTexW) * texH_ * 4;
+    for (int i = 0; i < 2; ++i) {
+        const std::uintptr_t tsharp = env.gpuMem + 0x100 * static_cast<std::uintptr_t>(i);
+        obj_[i] = env.gpuMem + 0x400 + 0x80 * static_cast<std::uintptr_t>(i);
+        pixels_[i] = env.gpuMem + kHeaderBytes + texBytes_ * static_cast<std::uintptr_t>(i % kTexBuffers);
+        std::uint32_t t[8];
+        BuildTSharp(tw, pixels_[i], kTexW, texH_, t);
+        std::memcpy(reinterpret_cast<void*>(tsharp), t, sizeof t);
+        auto* o = reinterpret_cast<std::uint8_t*>(obj_[i]);
+        std::memcpy(o, reinterpret_cast<const void*>(tmpl), 0x80);
+        PatchTexture(o, obj_[i], pixels_[i], tsharp, kTexW, texH_);
+    }
+    // The mirror (kMirror): the template's object and descriptor copied verbatim into our memory, re-pointed
+    // only at themselves, still drawing the game's own pixels.
+    tmpl_ = static_cast<std::uintptr_t>(tmpl);
+    mirror_ = env.gpuMem + 0x600;
+    {
+        const std::uintptr_t mts = env.gpuMem + 0x200;
+        std::memcpy(reinterpret_cast<void*>(mts), tw, sizeof tw);
+        auto* m = reinterpret_cast<std::uint8_t*>(mirror_);
+        std::memcpy(m, reinterpret_cast<const void*>(tmpl), 0x80);
+        Put<std::uint64_t>(m, 0x28, mirror_ + 0x60);
+        Put<std::uint64_t>(m, 0x68, mirror_);
+        Put<std::uint64_t>(m, 0x78, mts);
+    }
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    ready_ = true;
+    Log(Line().S("gpu-overlay: ready: textures ").X(obj_[0]).S(" / ").X(obj_[1]).S(" cloned from ").X(tmpl).S(", block ").X(env.gpuMemSize).S(", texture 1024 x ").X(texH_).S(" (hex), buffers ").X(kTexBuffers).C());
+    return true;
+}
+
+bool Overlay::Raster(const draw::Frame& frame) {
+    std::uint32_t sw = kScreenW, sh = kScreenH;
+    Box b = FrameBounds(frame, sw, sh);
+    if (b.Empty()) return false;
+    if (static_cast<std::uint32_t>(b.W()) > kTexW || static_cast<std::uint32_t>(b.H()) > texH_) {
+        // Too big for the texture at this resolution: lay the screen out smaller (the GPU scales it back up).
+        const double s = std::min(double(kTexW) / b.W(), double(texH_) / b.H());
+        sw = static_cast<std::uint32_t>(sw * s), sh = static_cast<std::uint32_t>(sh * s);
+        b = FrameBounds(frame, sw, sh);
+        b.x1 = std::min(b.x1, b.x0 + static_cast<int>(kTexW));
+        b.y1 = std::min(b.y1, b.y0 + static_cast<int>(texH_));
+        if (b.Empty()) return false;
+    }
+    const int next = cur_ < 0 ? 0 : cur_ ^ 1;
+    auto* px = reinterpret_cast<std::uint8_t*>(pixels_[next]);
+    for (int y = 0; y < b.H(); ++y) std::memset(px + std::size_t(y) * kTexW * 4, 0, std::size_t(b.W()) * 4);
+    shvi_ps5_surface s{px, static_cast<std::uint32_t>(b.W()), static_cast<std::uint32_t>(b.H()), kTexW,
+                       SHVI_PS5_FMT_R8G8B8A8_STRAIGHT, SHVI_PS5_TILE_LINEAR};
+    RasterizeRegion(frame, s, b.x0, b.y0, sw, sh);
+    std::atomic_thread_fence(std::memory_order_seq_cst);  // the pixels land before the item that shows them
+    x1_ = float(b.x0) / float(sw), y1_ = float(b.y0) / float(sh);
+    x2_ = float(b.x1) / float(sw), y2_ = float(b.y1) / float(sh);
+    u2_ = float(b.W()) / float(kTexW), v2_ = float(b.H()) / float(texH_);
+    cur_ = next;
+    ++rasters_;
+    return true;
+}
+
+bool Overlay::Push() {
+    void* lock = reinterpret_cast<void*>(env_.lock);
+    env_.acquire(lock);
+    bool ok = false;
+    const std::int32_t idx = *reinterpret_cast<volatile const std::int32_t*>(env_.listIndex);
+    if (idx == 0 || idx == 1) {
+        auto* buf = reinterpret_cast<std::uint8_t*>(env_.list + std::uintptr_t(idx) * kBufferStride);
+        auto* count = reinterpret_cast<volatile std::uint32_t*>(buf + kCountOffset);
+        const std::uint32_t n = *count;
+        if (n < kMaxItems) {
+            std::uint64_t tex = obj_[cur_];
+            std::uint32_t rgba = 0xFFFFFFFFu;
+            float u2 = u2_, v2 = v2_;
+            if (mode == kSolid) tex = 0, rgba = 0xFF00FF80u;
+            else if (mode == kGameTex) tex = tmpl_, u2 = v2 = 1.0f;
+            else if (mode == kMirror) tex = mirror_, u2 = v2 = 1.0f;
+            WriteItem(buf + std::size_t(n) * kItemBytes, tex, x1_, y1_, x2_, y2_, rgba, 0.0f, 0.0f, u2, v2);
+            *count = n + 1;
+            ok = true;
+        }
+    }
+    env_.release(lock);
+    ok ? ++pushes_ : ++drops_;
+    return ok;
+}
+
+bool Overlay::Tick(const draw::Frame& frame) {
+    if (!ready_ || mode == kOff) return false;
+    if (frame.empty()) {
+        hash_ = 0;
+        return false;
+    }
+    const std::uint64_t h = FrameHash(frame);
+    if (cur_ < 0 || h != hash_) {
+        if (!Raster(frame)) return false;
+        hash_ = h;
+    }
+    return Push();
+}
+
+}  // namespace shvi::ps5::gpu

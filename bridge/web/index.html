@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lucia</title>
+<style>
+  :root { --bg:#0b0d16; --panel:#151827; --line:#262a40; --pink:#ec4899; --pink2:#f472b6; --teal:#2dd4bf; --text:#eef0f6; --dim:#9aa0b8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.4 -apple-system, system-ui, sans-serif; background:linear-gradient(160deg,#120b1d,#0b0d16 45%,#071a1f); color:var(--text); min-height:100vh; display:flex; flex-direction:column; }
+  header { padding:14px 16px 10px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:20px; letter-spacing:.5px; background:linear-gradient(90deg,var(--pink2),var(--teal)); -webkit-background-clip:text; color:transparent; }
+  .dot { width:9px; height:9px; border-radius:50%; background:#666; }
+  .dot.on { background:#22c55e; box-shadow:0 0 8px #22c55e; }
+  #status { font-size:12px; color:var(--dim); margin-left:auto; text-align:right; }
+  #hud { display:flex; flex-wrap:wrap; gap:6px; padding:8px 16px; font-size:12px; color:var(--dim); }
+  #hud span { background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:3px 9px; }
+  #log { flex:1; overflow-y:auto; padding:12px 16px; display:flex; flex-direction:column; gap:8px; }
+  .msg { max-width:85%; padding:9px 12px; border-radius:14px; }
+  .you { align-self:flex-end; background:#1f2a44; border-bottom-right-radius:4px; }
+  .say { align-self:flex-start; background:var(--panel); border:1px solid #3a2140; border-bottom-left-radius:4px; }
+  .say b { color:var(--pink2); display:block; font-size:12px; margin-bottom:2px; }
+  .info { align-self:center; font-size:12px; color:var(--dim); }
+  .quick { display:flex; gap:6px; overflow-x:auto; padding:6px 16px; }
+  .quick button, .places button { white-space:nowrap; }
+  button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:8px 11px; font:inherit; font-size:14px; }
+  button:active { transform:scale(.97); }
+  form { display:flex; gap:8px; padding:10px 16px calc(12px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); }
+  input { flex:1; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:12px; padding:11px 12px; font:inherit; }
+  #mic.rec { background:var(--pink); border-color:var(--pink); }
+  #send { background:linear-gradient(90deg,var(--pink),#be185d); border:none; }
+  details { padding:0 16px 6px; }
+  summary { color:var(--dim); font-size:13px; cursor:pointer; padding:4px 0; }
+  .places { display:flex; flex-direction:column; gap:6px; margin-top:6px; }
+  .place { display:flex; gap:6px; align-items:center; font-size:14px; }
+  .place .n { flex:1; }
+  .place small { color:var(--dim); }
+  label.tts { font-size:12px; color:var(--dim); display:flex; gap:4px; align-items:center; }
+  .voice { display:flex; flex-direction:column; gap:8px; margin-top:6px; font-size:14px; }
+  .voice select { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:8px; font:inherit; font-size:14px; }
+  .voice .row { display:flex; gap:8px; align-items:center; }
+  .voice small { color:var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span><h1>LUCIA</h1>
+  <label class="tts"><input type="checkbox" id="tts"> read aloud</label>
+  <div id="status">connecting...</div>
+</header>
+<div id="hud"></div>
+<div class="quick" id="loadRow"><button id="loadBtn" style="background:linear-gradient(90deg,#0d9488,#2dd4bf);border:none;color:#04201d;font-weight:600">▶ Load Lucia into the game</button><small id="loadMsg" style="color:var(--dim);align-self:center"></small></div>
+<div id="log"></div>
+<details>
+  <summary>Saved places</summary>
+  <div class="quick" style="padding:6px 0">
+    <button data-cmd="CLEARBLIP">Clear marker</button>
+    <button id="rememberBtn">Remember this spot...</button>
+  </div>
+  <div class="places" id="places"></div>
+</details>
+<details id="voiceBox">
+  <summary>Voice</summary>
+  <div class="voice">
+    <select id="voiceSel"></select>
+    <div class="row"><small>Speed</small><input type="range" id="rate" min="0.7" max="1.4" step="0.05" style="flex:1"><small id="rateVal"></small></div>
+    <div class="row"><button type="button" id="voiceTest">▶ Test voice</button><small id="voiceInfo"></small></div>
+  </div>
+</details>
+<div class="quick">
+  <button class="q">Where should I go next?</button>
+  <button class="q">Guide me to my waypoint</button>
+  <button class="q">Where am I?</button>
+  <button class="q">How do I lose the cops?</button>
+  <button class="q">Take me to the nearest place you remember</button>
+</div>
+<form id="f">
+  <button type="button" id="mic" title="Talk">🎙</button>
+  <input id="t" placeholder="Ask Lucia..." autocomplete="off">
+  <button id="send">Send</button>
+</form>
+<script>
+const $ = s => document.querySelector(s);
+const log = $('#log');
+function add(cls, text, who) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls;
+  if (who) { const b = document.createElement('b'); b.textContent = who; d.appendChild(b); }
+  d.appendChild(document.createTextNode(text));
+  log.appendChild(d); log.scrollTop = log.scrollHeight;
+}
+// ---- voice: Lucia's lines are rendered by the bridge (ElevenLabs, or Apple's Premium voices on a Mac) (iOS Safari doesn't let web pages
+// use Premium voices) and played here as audio clips. Choice and speed are kept on this device.
+// value -> label; "lucia" = her ElevenLabs voice (Lina), rendered by the bridge; the others are macOS voices (only when the bridge runs on a Mac)
+const VOICES = [['lucia', 'Lucia (Lina)'], ['Zoe (Premium)', 'Zoe (Premium)'], ['Ava (Premium)', 'Ava (Premium)']];
+const player = new Audio();
+player.preservesPitch = true;
+let audioUnlocked = false;
+function unlockAudio() {  // iOS plays page audio only after a tap: play a short silent clip on the first one
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  const n = 2205, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true); v.setUint32(24, 22050, true); v.setUint32(28, 44100, true); v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  player.src = URL.createObjectURL(new Blob([buf], {type: 'audio/wav'}));
+  player.play().catch(() => { audioUnlocked = false; });
+}
+['touchend', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, unlockAudio, {capture: true}));
+(function initVoices() {
+  const sel = $('#voiceSel'); sel.innerHTML = '';
+  for (const [value, label] of VOICES) { const o = document.createElement('option'); o.value = value; o.textContent = label; sel.appendChild(o); }
+  const saved = localStorage.getItem('luciaVoice2');
+  sel.value = VOICES.some(v => v[0] === saved) ? saved : VOICES[0][0];
+  $('#voiceInfo').textContent = 'rendered by the bridge';
+})();
+function currentRate() { return parseFloat($('#rate').value) || 1.0; }
+$('#rate').value = localStorage.getItem('luciaRate') || '1.0';
+$('#rateVal').textContent = $('#rate').value + '×';
+$('#rate').oninput = () => { localStorage.setItem('luciaRate', $('#rate').value); $('#rateVal').textContent = $('#rate').value + '×'; player.playbackRate = currentRate(); };
+$('#voiceSel').onchange = () => localStorage.setItem('luciaVoice2', $('#voiceSel').value);
+$('#voiceTest').onclick = () => say("Hey. It's me. Keep your eyes on the road and I'll keep mine on everything else.");
+let sayToken = 0;
+async function say(text) {
+  const token = ++sayToken;
+  try {
+    const r = await fetch('/tts', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                   body: JSON.stringify({text, voice: $('#voiceSel').value})});
+    if (!r.ok) throw new Error('tts ' + r.status);
+    const blob = await r.blob();
+    if (token !== sayToken) return;  // a newer line arrived meanwhile
+    player.pause();
+    player.src = URL.createObjectURL(blob);
+    player.playbackRate = currentRate();
+    await player.play();
+    $('#voiceInfo').textContent = 'rendered by the bridge';
+  } catch (e) {
+    if (token !== sayToken) return;
+    $('#voiceInfo').textContent = audioUnlocked ? 'bridge voice unavailable, using this device\'s voice' : 'tap anywhere once to enable sound';
+    if (window.speechSynthesis) {  // fallback so Lucia never goes silent
+      const u = new SpeechSynthesisUtterance(text); u.rate = currentRate();
+      speechSynthesis.cancel(); speechSynthesis.speak(u);
+    }
+  }
+}
+// This page's id: it reads aloud only the answers to questions it asked itself (answers to the iPhone
+// Shortcut, another page, or the game are shown here but not spoken, so two devices never talk at once).
+const CLIENT_ID = sessionStorage.getItem('luciaClient') || (Math.random().toString(36).slice(2) + Date.now().toString(36));
+sessionStorage.setItem('luciaClient', CLIENT_ID);
+function speak(text, to) {
+  if (!$('#tts').checked || to !== CLIENT_ID) return;
+  say(text);
+}
+function hud(s) {
+  if (!s || !s.pos) { $('#hud').innerHTML = ''; return; }
+  const bits = [`${s.player || '?'} @ ${s.pos.map(n => Math.round(n)).join(', ')}`, `🕒 ${s.clock}`,
+    `★ ${s.wanted}`, `❤ ${s.health}`, s.in_vehicle ? '🚗 driving' : '🚶 on foot'];
+  if (s.waypoint) bits.push('📍 waypoint set');
+  if (s.follower && s.follower.active) bits.push(`${s.companion} ${s.follower.hidden ? 'catching up' : (s.follower.dist !== undefined ? Math.round(s.follower.dist) + ' m' : 'here')}`);
+  $('#hud').innerHTML = bits.map(b => `<span>${b.replace(/</g, '&lt;')}</span>`).join('');
+}
+function places(list) {
+  const el = $('#places'); el.innerHTML = '';
+  if (!list.length) { el.innerHTML = '<small style="color:var(--dim)">No saved places yet. Stand somewhere in game and tap "Remember this spot".</small>'; return; }
+  for (const p of list) {
+    const row = document.createElement('div'); row.className = 'place';
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = p.label + ' ';
+    const sm = document.createElement('small'); sm.textContent = `(${Math.round(p.x)}, ${Math.round(p.y)})`; n.appendChild(sm);
+    const go = document.createElement('button'); go.textContent = 'Mark'; go.onclick = () => cmd('BLIPPLACE', {label: p.label});
+    const rn = document.createElement('button'); rn.textContent = 'Rename'; rn.onclick = () => { const to = prompt('New name', p.label); if (to) cmd('RENAME', {label: p.label, to}); };
+    const rm = document.createElement('button'); rm.textContent = '✕'; rm.onclick = () => { if (confirm('Forget ' + p.label + '?')) cmd('FORGET', {label: p.label}); };
+    row.append(n, go, rn, rm); el.appendChild(row);
+  }
+}
+function status(connected, extra) {
+  $('#loadRow').style.display = connected ? 'none' : 'flex';
+  $('#dot').classList.toggle('on', !!connected);
+  $('#status').textContent = (connected ? 'in game' : 'game not connected') + (extra ? ' · ' + extra : '');
+}
+let backend = '';
+const es = new EventSource('/events');
+es.onmessage = ev => {
+  const m = JSON.parse(ev.data);
+  if (m.type === 'hello') {
+    backend = m.backend; status(m.connected, backend); hud(m.state); places(m.places || []);
+    log.innerHTML = '';
+    for (const t of m.transcript || []) t.type === 'say' ? add('say', t.text, t.speaker) : t.type === 'you' ? add('you', t.text) : add('info', t.text);
+  } else if (m.type === 'status') status(m.connected, backend);
+  else if (m.type === 'state') hud(m.state);
+  else if (m.type === 'places') places(m.places);
+  else if (m.type === 'you') add('you', (m.source === 'game' ? '🎮 ' : '') + m.text);
+  else if (m.type === 'say') { add('say', m.text, m.speaker); speak(m.text, m.to); }
+  else if (m.type === 'info') add('info', m.text);
+};
+es.onerror = () => status(false, 'bridge offline');
+async function post(url, body) { await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); }
+function ask(text) { if (text.trim()) post('/ask', {text, client: CLIENT_ID}); }
+function cmd(c, extra) { post('/cmd', Object.assign({cmd: c}, extra || {})); }
+$('#f').onsubmit = e => { e.preventDefault(); ask($('#t').value); $('#t').value = ''; };
+document.querySelectorAll('.q').forEach(b => b.onclick = () => ask(b.textContent));
+document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => cmd(b.dataset.cmd));
+$('#loadBtn').onclick = async () => {
+  if (!confirm('Load Lucia now? Be in gameplay (not a menu or the map). Only once per game launch.')) return;
+  $('#loadBtn').disabled = true; $('#loadMsg').textContent = 'loading...';
+  try { const r = await (await fetch('/load', {method: 'POST'})).json(); $('#loadMsg').textContent = r.message; }
+  catch (e) { $('#loadMsg').textContent = 'bridge offline'; }
+  $('#loadBtn').disabled = false;
+};
+$('#rememberBtn').onclick = () => { const l = prompt('Name this place (e.g. "safehouse", "gun shop")'); if (l !== null) cmd('REMEMBER', {label: l}); };
+// Voice input (Web Speech API). Browsers allow the mic only on https or localhost.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SR) $('#mic').style.display = 'none';
+else {
+  const rec = new SR(); rec.lang = 'en-US'; rec.interimResults = false;
+  rec.onresult = e => { const t = e.results[0][0].transcript; ask(t); };
+  rec.onend = () => $('#mic').classList.remove('rec');
+  rec.onerror = e => { $('#mic').classList.remove('rec'); if (e.error === 'not-allowed') add('info', 'Mic blocked: open this page on https or localhost.'); };
+  $('#mic').onclick = () => { player.pause(); if (window.speechSynthesis) speechSynthesis.cancel(); $('#mic').classList.add('rec'); rec.start(); };
+}
+</script>
+<p style="font-size:10px;color:var(--dim);text-align:center;padding:6px 16px 12px;margin:0">Map data:
+<a style="color:inherit" href="https://map.gtadb.org">GTA VI Landmarks Data</a> (CC BY 4.0) ·
+<a style="color:inherit" href="https://github.com/fbritoferreira/gta6">Open GTA 6 Map</a> by fbritoferreira (CC BY 4.0) ·
+vehicle spawns from <a style="color:inherit" href="https://jeanropke.github.io/GTAVIMap/">GTAVIMap</a> by jeanropke</p>
+</body>
+</html>
