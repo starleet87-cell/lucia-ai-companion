@@ -11,10 +11,11 @@ Both are protected: changes go through pull requests, CI must pass, and a mainta
 
 1. A contributor opens a pull request against `develop`.
 2. **CI** runs the tests (macOS, Windows, Linux), the secret scan and a build of the console files.
-3. **AI review** (`.github/workflows/ai-review.yml`) posts one comment with a verdict and findings, and a label:
+3. **AI review** (`.github/workflows/ai-review-request.yml` then `ai-review.yml`) posts one comment with a verdict and findings, and a label:
    - `ai-review: looks safe`: nothing that matters found.
    - `ai-review: needs attention`: read the findings before deciding.
-   - `ai-review: dangerous`: malicious code, a secret, or an attempt to steer the reviewer. The check fails.
+   - `ai-review: dangerous`: malicious code, a secret, or an attempt to steer the reviewer. The "AI review" run fails
+     (Actions tab).
    It reads the diff through the API, never runs the contributor's code, and only advises.
 4. **Deep review with Claude Code (recommended for anything non-trivial).** In your local clone, start Claude Code
    and ask it to review the pull request, for example:
