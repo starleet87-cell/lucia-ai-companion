@@ -106,10 +106,11 @@ def project_rules() -> str:
 def review(pr: dict, diff: str, files: list[dict]) -> dict:
     import anthropic
     truncated = len(diff) > MAX_DIFF
+    trunc_attr = ' truncated="true"' if truncated else ""
     listing = "\n".join(f"- {f['filename']} ({f['status']}, +{f['additions']} -{f['deletions']})" for f in files)
     user = (f"{project_rules()}\n\n<pull_request>\nTitle: {pr['title']}\nAuthor: {pr['user']['login']}\n"
             f"Description:\n{(pr.get('body') or '')[:5000]}\n\nChanged files:\n{listing}\n</pull_request>\n\n"
-            f"<diff{' truncated=\"true\"' if truncated else ''}>\n{diff[:MAX_DIFF]}\n</diff>\n\n"
+            f"<diff{trunc_attr}>\n{diff[:MAX_DIFF]}\n</diff>\n\n"
             + ("The diff was too long and is cut off: say so in the summary and use at least needs_attention.\n"
                if truncated else "")
             + "Review it now.")
