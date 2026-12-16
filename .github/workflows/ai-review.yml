@@ -1,39 +1,64 @@
 name: AI review
 
-# Reviews every pull request with Claude (scripts/ai_review.py) and posts one comment + a label.
-# Runs on pull_request_target so it works for forks, but it checks out the BASE branch only and reads the pull
-# request's diff through the API: the contributor's code is never checked out or run here.
+# Step 2 of the AI review: reviews a pull request with Claude (scripts/ai_review.py) and posts one comment + a label.
+# It starts when "AI review request" finishes and runs from this repository's own default branch with the review
+# key. The contributor's code is never checked out or run here: the diff is read through the GitHub API.
+# (GitHub blocks pull_request_target on public repositories by default; this two-step setup avoids needing it.)
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: ["AI review request"]
+    types: [completed]
 
 permissions:
   contents: read
+  actions: read
   pull-requests: write
   issues: write
 
 concurrency:
-  group: ai-review-${{ github.event.pull_request.number }}
+  group: ai-review-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: true
 
 jobs:
   review:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ai-review-request
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/request
+      - name: Check the request
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          PR="$(head -c 12 "$RUNNER_TEMP/request/pr_number" | tr -dc '0-9')"
+          if [ -z "$PR" ]; then echo "::error::No pull request number"; exit 1; fi
+          # The number came from an untrusted run: only accept it if that pull request's head is the commit that ran.
+          PR_SHA="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)"
+          if [ "$PR_SHA" != "$HEAD_SHA" ]; then
+            echo "Pull request #$PR has moved on ($PR_SHA, not $HEAD_SHA): a newer review will run."; exit 0
+          fi
+          echo "number=$PR" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
+        if: ${{ steps.pr.outputs.number }}
         with:
           python-version: "3.12"
       - run: python -m pip install -q "anthropic>=2.18,<3"
+        if: ${{ steps.pr.outputs.number }}
       - name: Review
+        if: ${{ steps.pr.outputs.number }}
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
           REVIEW_MODEL: ${{ vars.REVIEW_MODEL }}
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then
