@@ -12,3 +12,4 @@ All notable changes, newest first. Releases are weekly (see CONTRIBUTING.md).
 - AI options: Claude subscription (Claude Code), Anthropic API (tested); OpenAI API, ChatGPT subscription (Codex
   CLI), Gemini API, Google account (Antigravity CLI) (experimental).
 - The bridge uploads the mod to the console automatically and refuses unsupported game versions.
+
