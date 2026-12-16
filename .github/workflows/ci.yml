@@ -41,13 +41,13 @@ jobs:
       - name: Toolchain (ps5-payload-dev SDK v0.50, LLVM 18)
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q clang-18 lld-18 cmake make wget unzip
+          sudo apt-get install -y -q clang-18 lld-18 llvm-18 cmake make wget unzip
           wget -q https://github.com/ps5-payload-dev/sdk/releases/download/v0.50/ps5-payload-sdk.zip
           sudo unzip -q -d /opt ps5-payload-sdk.zip
       - name: Build
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
-          LLVM_CONFIG: llvm-config-18
+          LLVM_CONFIG: /usr/lib/llvm-18/bin/llvm-config
         run: ./ps5/build.sh
       - uses: actions/upload-artifact@v4
         with:
