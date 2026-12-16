@@ -15,5 +15,5 @@
 - [ ] New data or code from elsewhere is credited and its license allows this use
 - [ ] Docs updated if behaviour or settings changed
 
-<!-- Every pull request gets an automated AI review comment, then a maintainer review. Approved changes ship in
+<!-- Every pull request runs automated checks, then gets an AI-assisted safety review by a maintainer. Approved changes ship in
 the next weekly release. -->

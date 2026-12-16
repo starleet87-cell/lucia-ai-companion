@@ -45,7 +45,7 @@ def main(argv: list[str]) -> int:
     VERSION.write_text(new + "\n", encoding="utf-8")
     print(f"Weekly release **v{new}**.\n\n" + "\n".join(f"- {c}" for c in changes or ["Maintenance."])
           + "\n\nMerging this publishes the release (release.yml builds the console files and tags it). "
-          "Before merging: read the AI reviews of the included pull requests and test the console side if it changed.")
+          "Before merging: check that every included pull request was reviewed and test the console side if it changed.")
     return 0
 
 

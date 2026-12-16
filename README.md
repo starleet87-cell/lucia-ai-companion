@@ -199,7 +199,8 @@ marker?"* · *"Let's do the Vice City portal, mark the first step"* · *"Remembe
 Pull requests are welcome: new features, other languages, other AI providers, fixes. Read
 [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
-Every pull request gets an automated AI safety and code review, then a maintainer review. Approved changes are
+Every pull request runs automated checks (tests and a secret scan) and gets an AI-assisted safety and code review
+by a maintainer before it's merged. Approved changes are
 merged into the `develop` branch and **released weekly** to `main` with release notes. Security issues: see
 [SECURITY.md](SECURITY.md), not public issues.
 

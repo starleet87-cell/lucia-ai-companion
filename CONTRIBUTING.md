@@ -29,10 +29,9 @@ docs are all welcome.
 
 ## What happens next
 
-1. **Automated checks** run: tests, a secret scan and an AI code review that looks for security problems (keys,
-   network exposure, unsafe commands, anything that could hurt a console or a user's computer) and bugs. Its
-   comments are advice; a maintainer makes the decision.
-2. **A maintainer reviews** the change. Console-side (`ps5/`) changes need an in-game test before they're merged.
+1. **Automated checks** run: the tests and a secret scan.
+2. **A maintainer reviews** the change, with an AI-assisted safety and code review that looks for security problems
+   (keys, network exposure, unsafe commands, anything that could hurt a console or a user's computer) and bugs. Console-side (`ps5/`) changes need an in-game test before they're merged.
 3. Approved pull requests are **merged into `develop`**.
 4. **Every week** `develop` is released to `main` as a new version with release notes. If nothing changed that
    week, there's no release.
