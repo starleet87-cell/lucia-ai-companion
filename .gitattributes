@@ -1,0 +1,2 @@
+# Keep the demo media out of the release downloads the installers use.
+docs/demo/** export-ignore

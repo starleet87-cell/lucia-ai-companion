@@ -12,6 +12,14 @@
   <img alt="status" src="https://img.shields.io/badge/status-community%20project-green">
 </p>
 
+<p align="center">
+  <a href="docs/demo/lucia-demo.mp4"><img alt="Lucia demo: she talks back" src="docs/demo/slides/02.jpg" width="260"></a>
+  <a href="docs/demo/README.md"><img alt="She knows the whole map" src="docs/demo/slides/04.jpg" width="260"></a>
+  <a href="docs/demo/README.md"><img alt="Take me there. Done." src="docs/demo/slides/05.jpg" width="260"></a>
+  <br>
+  <b><a href="docs/demo/lucia-demo.mp4">▶ Watch the demo video</a></b> · <a href="docs/demo/README.md">See all 10 demo slides</a>
+</p>
+
 > [!CAUTION]
 > **Use at your own risk.** This is an unofficial fan project, not affiliated with or endorsed by Rockstar Games,
 > Take-Two Interactive or Sony Interactive Entertainment. It needs a jailbroken PS5 and changes a running game.
