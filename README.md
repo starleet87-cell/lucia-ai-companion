@@ -12,12 +12,14 @@
   <img alt="status" src="https://img.shields.io/badge/status-community%20project-green">
 </p>
 
+https://github.com/user-attachments/assets/73c84edf-3659-48e8-af6f-8942ab99879d
+
 <p align="center">
-  <a href="docs/demo/lucia-demo.mp4"><img alt="Lucia demo: she talks back" src="docs/demo/slides/02.jpg" width="260"></a>
+  <a href="docs/demo/README.md"><img alt="She actually talks back" src="docs/demo/slides/02.jpg" width="260"></a>
   <a href="docs/demo/README.md"><img alt="She knows the whole map" src="docs/demo/slides/04.jpg" width="260"></a>
   <a href="docs/demo/README.md"><img alt="Take me there. Done." src="docs/demo/slides/05.jpg" width="260"></a>
   <br>
-  <b><a href="docs/demo/lucia-demo.mp4">▶ Watch the demo video</a></b> · <a href="docs/demo/README.md">See all 10 demo slides</a>
+  <a href="docs/demo/README.md">See all 10 demo slides</a>
 </p>
 
 > [!CAUTION]

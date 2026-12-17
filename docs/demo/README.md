@@ -4,10 +4,10 @@ Real gameplay on a PS5 with Lucia running. Every subtitle, voice line and marker
 
 ## Video (51 s, with sound)
 
-[![Lucia demo video](slides/02.jpg)](lucia-demo.mp4)
+https://github.com/user-attachments/assets/73c84edf-3659-48e8-af6f-8942ab99879d
 
-**[▶ Watch the demo video](lucia-demo.mp4)**: driving around while asking Lucia what's nearby, where the rare cars
-are and what to do next. She answers out loud, with subtitles in the game.
+Driving around while asking Lucia what's nearby, where the rare cars
+are and what to do next. She answers out loud, with subtitles in the game. (Download: [lucia-demo.mp4](lucia-demo.mp4).)
 
 ## Slides
 
