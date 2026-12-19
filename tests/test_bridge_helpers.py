@@ -41,6 +41,36 @@ class AudioImageTest(unittest.TestCase):
             self.assertEqual(max(im.size), 1568)
 
 
+class MarkerTest(unittest.TestCase):
+    """The mod's BLIP command crashed the game in 3 of 81 calls: markers may only use the game's own waypoint."""
+
+    def place(self, state):
+        import asyncio
+        from unittest import mock
+        import lucia_bridge
+        b = lucia_bridge.Bridge.__new__(lucia_bridge.Bridge)
+        b.state, sent = state, []
+
+        async def send(line):
+            sent.append(line)
+
+        async def no_wait(_seconds):
+            sent.append("wait")
+
+        b.send, b.push = send, lambda *a, **k: None
+        with mock.patch.object(lucia_bridge.asyncio, "sleep", no_wait), mock.patch.object(lucia_bridge, "log"):
+            asyncio.run(b.mark_and_route(-989, 1405, 0, "Test place"))
+        return sent
+
+    def test_new_marker_is_only_a_waypoint(self):
+        self.assertEqual(self.place({}), ["NATIVE _0x43D5F41AED047FF0 f:-989.0 f:1405.0 f:0.0 i:0"])
+
+    def test_replacing_clears_and_waits_first(self):
+        self.assertEqual(self.place({"waypoint": [1, 2, 3]}),
+                         ["NATIVE SET_WAYPOINT_OFF", "CLEARBLIP", "wait",
+                          "NATIVE _0x43D5F41AED047FF0 f:-989.0 f:1405.0 f:0.0 i:0"])
+
+
 class SecretScanTest(unittest.TestCase):
     def test_repo_is_clean(self):
         import subprocess

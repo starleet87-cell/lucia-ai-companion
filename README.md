@@ -47,7 +47,7 @@ https://github.com/user-attachments/assets/73c84edf-3659-48e8-af6f-8942ab99879d
 - **Knows Leonida.** About 20,000 places from community map projects: shops, safes with their codes, hunting
   spots, gang hideouts, rare cars, collectibles, the Vice City portal steps and more, with distance and direction
   from where you're standing.
-- **Sets your GPS.** "Take me to the nearest ATM" puts a marker on the map and sets it as your GPS destination.
+- **Sets your GPS.** "Take me to the nearest ATM" sets the game's waypoint there, with the GPS route.
   Multi-stop runs ("hit three safes") and ordered chains (the portal substations) advance as you finish each step.
 - **Stays on task.** Once you've agreed on where to go, she won't pitch other things until it's done. When you're
   free-roaming, she points out good finds as you pass them.

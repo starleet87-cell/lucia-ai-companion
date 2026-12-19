@@ -46,12 +46,12 @@
 ```
 HB 42
 1797115073118 SAY Lucia|Hey, I'm here.
-1797115073155 BLIP -6922.0 38.0 0.0
 1797115073160 NATIVE _0x43D5F41AED047FF0 f:-6922.0 f:38.0 f:0.0 i:0
 ```
 
 Each command has a unique increasing number; the mod runs each number once. Commands: `SAY speaker|text`,
-`THINK speaker`, `HIDE ms`, `VOICE slot` (play `voice<slot>.pcm`, 48 kHz s16 mono), `BLIP x y z`, `CLEARBLIP`,
+`THINK speaker`, `HIDE ms`, `VOICE slot` (play `voice<slot>.pcm`, 48 kHz s16 mono), `BLIP x y z` (don't use it, see
+the safety rules), `CLEARBLIP`,
 `NATIVE name args...` (a short whitelist, e.g. the GPS waypoint and `SET_WAYPOINT_OFF`), `MIC ON addrs` / `MIC OFF`,
 `RADIO NEXT`, `LUCIA FOLLOW`, `STAY`, `DISMISS`.
 
@@ -60,8 +60,8 @@ Each command has a unique increasing number; the mod runs each number once. Comm
 1. **No sockets inside the game process.** They froze the game. Files only.
 2. **Load once per game session.** A second `caveload` into the same running game crashes it. The bridge records
    the game's process id in `user/injected.json` and refuses a second load.
-3. **Swap markers slowly.** Replacing the GPS destination in the same instant as the game clears the old one
-   crashed the game. `mark_and_route` clears, waits 2.5 s, then places, one at a time.
+3. **Only use the game's own waypoint.** Creating a separate marker icon (`BLIP`) crashed the game in 3 of 81 calls.
+   `mark_and_route` clears the old waypoint, waits 2.5 s, then sets the new one, one at a time.
 4. **Few screen captures.** A long burst of snapshots preceded a whole-console crash. The pause-map reader is capped
    and backs off when the screen doesn't change.
 5. **The pause menu stops the game's frame counter.** The runtime also ticks on wall time so the mod keeps running

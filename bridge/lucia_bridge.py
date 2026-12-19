@@ -67,7 +67,7 @@ Chains: some lists are a sequence (the Vice City portal: start tower, substation
 Marking places: whenever you send them somewhere (or they ask you to mark, take them to, or guide them to a \
 place), add a set_blip action with that place's exact listed coordinates and its name as "label". One marker \
 at a time; it replaces the previous one. Your marker also becomes their GPS destination (route line on the \
-minimap), replacing any destination they had set. On the map it is labelled "Objective".
+minimap), replacing any destination they had set. It shows as the game's own waypoint icon.
 
 Your eyes: you can't see the screen by default, but the "look" action takes a snapshot of the player's TV \
 and you then answer from it. Use look when they ask what's on screen, ask you to look/see/check something, \
@@ -1088,10 +1088,8 @@ class Bridge:
         await self.mark_and_route(nxt["x"], nxt["y"], nxt["z"], nxt["label"])
 
     async def mark_and_route(self, x: float, y: float, z: float, label: str) -> None:
-        """Marker + GPS destination. Swapping a live destination for a new one in one go crashed the game
-        (2026-12-13 01:37:53: new ATM marker sent while the player stood on the old waypoint; the game died within a
-        second, before the mod even logged the call; same as an earlier crash on a run). So whenever one is set:
-        take the old marker and destination off first, let the game settle, then place the new ones. One at a time."""
+        """Set the game's own waypoint (map icon + GPS route). An old destination is taken off first and the game
+        gets 2.5 s to settle before the new one. One at a time. See _place for why there's no marker of our own."""
         if not hasattr(self, "_mark_lock"):
             self._mark_lock = asyncio.Lock()
         async with self._mark_lock:
@@ -1103,7 +1101,9 @@ class Bridge:
             await self._place(x, y, z, label)
 
     async def _place(self, x: float, y: float, z: float, label: str) -> None:
-        await self.send(f"BLIP {x:.1f} {y:.1f} {(z or 0):.1f}")
+        # Never send "BLIP" here (the mod's BLIP_ADD_FOR_COORDS, a pulsing "Objective" icon): 3 of 81 calls crashed
+        # the game inside it, with or without the settle time above. The waypoint call has never failed and shows
+        # its own icon and route.
         # GTA VI's set-waypoint native (found 2026-12-10, unnamed in the native db): _0x43D5F41AED047FF0(x, y, z, 0)
         await self.send(f"NATIVE _0x43D5F41AED047FF0 f:{x:.1f} f:{y:.1f} f:{(z or 0):.1f} i:0")
         log(f"marker + destination: {label or '?'} at {x:.0f},{y:.0f}")
@@ -1476,11 +1476,11 @@ def build_app(b: Bridge) -> web.Application:
     app.router.add_post("/ask_sync", ask_sync)
 
     async def debug_cmd(request):
-        # research only, this Mac only: raw NATIVE / MODS / BLIP / CLEARBLIP lines to the mod
+        # research only, this Mac only: raw NATIVE / MODS / CLEARBLIP lines to the mod
         if request.remote not in ("127.0.0.1", "::1"):
             return web.json_response({"ok": False, "error": "local only"}, status=403)
         line = ((await request.json()).get("line") or "").strip()
-        if not line.split(" ")[0] in ("NATIVE", "MODS", "BLIP", "CLEARBLIP", "SAY"):
+        if not line.split(" ")[0] in ("NATIVE", "MODS", "CLEARBLIP", "SAY"):
             return web.json_response({"ok": False, "error": "not allowed"}, status=400)
         await b.send(line[:480])
         return web.json_response({"ok": True})
