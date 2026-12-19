@@ -21,7 +21,7 @@ body:
     id: setup
     attributes:
       label: Setup
-      placeholder: "Lucia 0.1.0, Windows 11, claude-cli, PS5 FW 13.60, game 01.002.001"
+      placeholder: "Lucia 0.1.1, Windows 11, claude-cli, PS5 FW 13.60, game 01.002.001"
     validations:
       required: true
   - type: textarea

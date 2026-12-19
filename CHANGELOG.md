@@ -2,6 +2,12 @@
 
 All notable changes, newest first. Releases are weekly (see CONTRIBUTING.md).
 
+## 0.1.1 (2026-12-19)
+
+- Fixed a game crash that could happen when Lucia marked a place on the map. She now sets only the game's own
+  waypoint, with its GPS route, instead of also drawing a second marker.
+- Added a demo video and slides to the README.
+
 ## 0.1.0 (first public release)
 
 - Lucia talks, listens through the controller mic, sees the screen, knows about 20,000 places, sets GPS
