@@ -2,6 +2,10 @@
 
 All notable changes, newest first. Releases are weekly (see CONTRIBUTING.md).
 
+## 0.2.0 (2026-12-21)
+
+- Lucia asks before marking a place on her own events
+
 ## 0.1.1 (2026-12-19)
 
 - Fixed a game crash that could happen when Lucia marked a place on the map. She now sets only the game's own

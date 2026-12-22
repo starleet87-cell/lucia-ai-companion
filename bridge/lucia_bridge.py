@@ -125,7 +125,8 @@ marker, their wanted level rose, health dropped, they got into a standout car, o
 worth grabbing). Then say one or two short, natural sentences about it, like a partner riding along; no \
 greetings. On arrival, give the single most useful tip from the place's description (a safe's code, where \
 exactly it is, what to do); if a next stop is mentioned, say where you're heading next. If nothing is worth \
-saying, return say = "". Don't add actions on events unless clearly useful.
+saying, return say = "". Don't add actions on events unless clearly useful. On an event you can't change the \
+marker or their GPS yourself, so never say you marked, set or cleared anything; ask first ("Want me to mark it?").
 Your long-term memory: the <game_state> has facts you saved about the player, their goals, their last play \
 session, and a story log (missions started/ended, objectives, chapters) plus your summary of the story so far. \
 Use them naturally: tailor suggestions to what they like, plan runs toward their goals (with progress against \
@@ -174,6 +175,35 @@ REPLY_SCHEMA = {
 }
 
 # ----------------------------------------------------------------------------- helpers
+
+
+MARKER_ACTIONS = ("set_blip", "queue_stop", "clear_blip", "clear_run")
+_CLAIM = re.compile(
+    r"(?:\s*[,;]\s*|\s+-+\s+|\s+|^)(?:(?:so|and|but|then)\s+)?I(?P<aux>'ve|'ll| have| will)?\s+(?:(?:just|already|also|went ahead and)\s+)*"
+    r"(?:(?:un)?mark(?:ed)?|pin(?:ned)?|(?:clear(?:ed)?|remov(?:e|ed))\b(?=[^.!?,]*\b(?:it|them|marker|waypoint|gps|route|pin|destination)\b)|queued?(?: up)?|(?:set|put|drop(?:ped)?|updat(?:e|ed)|add(?:ed)?)"
+    r"\b(?=[^.!?,]*\b(?:marker|waypoint|gps|route|pin|map|destination)\b))\b[^.!?,]*", re.I)
+
+
+def honest_marker_line(say: str, offer: str = "") -> str:
+    """On her own events Lucia can't touch the marker, so a line like "I marked it" is false. Take such claims out of
+    `say`; with `offer` (the place she wanted to mark) make sure the line asks about it instead."""
+    out = []
+    for s in re.split(r"(?<=[.!?])\s+", say.strip()):
+        m = _CLAIM.search(s)
+        future = m and (m.group("aux") or "").strip().lower() in ("'ll", "will")
+        if not m or s.endswith("?") or (future and re.search(r"\b(?:if you|want me|say the word|say yes)\b", s, re.I)):
+            out.append(s)
+            continue
+        before = s[:m.start()].rstrip(" ,;-")
+        after = re.sub(r"^(?:[\s,;]|(?:so|and|but)\b)+", "", s[m.end():])
+        if before:
+            out.append(before + (s[-1] if not after.strip(".! ") else "."))
+        if after.strip(".! "):
+            out.append(after[0].upper() + after[1:])
+    text = " ".join(out).strip()
+    if offer and not re.search(r"\bmark\b[^.!]*\?", text, re.I):
+        text = f"{text} Want me to mark it?" if text else f"Want me to mark {offer}?"
+    return text
 
 
 def log(msg: str) -> None:
@@ -688,6 +718,8 @@ class Bridge:
         out.append("When they say the current step is done: mark_done it and set_blip the NEXT step.")
         return out
 
+    OFFER_S = 180  # a place she offered to mark stays on offer this long
+
     def context_block(self, question: str = "") -> str:
         s = self.state
         # while paused the game clock stops, so the mod's state stops changing: that's still a live game (the
@@ -716,6 +748,10 @@ class Bridge:
             d = describe_target(s, *bl)
             lines.append(f"your marker: ({bl[0]:.0f},{bl[1]:.0f},{bl[2]:.0f}) -> {d['distance_m']} m {d['compass']}, "
                          f"{d['relative_to_facing']}")
+        of = getattr(self, "_offer", None)
+        if of and time.time() - of["at"] < self.OFFER_S:
+            lines.append(f"YOUR OPEN OFFER: you asked if they want {of['label']} marked ({of['x']:.0f},{of['y']:.0f},"
+                         f"{of.get('z') or 0:.0f}). It is NOT marked yet. If they say yes, set_blip exactly that.")
         rd = s.get("radio")
         if isinstance(rd, dict):
             lines.append("car radio: this vehicle has a radio (you can't tell if it's on or what's playing)" if rd.get("has")
@@ -947,9 +983,13 @@ class Bridge:
             if self.guide is not None:  # the task they already agreed to (after an arrival: only the next stop counts)
                 busy = (self.guide.target or {}).get("label") if "ARRIVED" in event else self.guide.busy_with(self.state)
             stay = (f" They've already agreed on their current task ({busy}): don't suggest any other places, pickups, "
-                    "jobs or tasks, and don't offer to mark anything; stick to this event." if busy else
+                    "jobs or tasks" + (" (the nearest Pay 'n' Spray is fine: it's about this event)" if "WANTED" in event
+                                       else ", and don't offer to mark anything") + "; stick to this event." if busy else
                     (" Their task is done now, so you can suggest one good next thing if it fits."
                      if "ARRIVED" in event else ""))
+            stay += (" You can't change their marker or GPS here: never say you marked, set or cleared anything. To offer "
+                     "a place, end with a short question like \"Want me to mark it?\" and add its set_blip: it's held, "
+                     "nothing is marked until they say yes.")
             turn = (f"{self.context_block('')}\n\n<event>{event}</event>\n(This is not the player talking. Speak up "
                     f"on your own in one or two short sentences, or say \"\" if it isn't worth it.{stay})")
             t0 = time.time()
@@ -960,6 +1000,18 @@ class Bridge:
                 return
             say = ascii_text(out.get("say", "")).strip()[:400]
             log(f"[{self.backend.name} {time.time() - t0:.1f}s] event -> {out}")
+            held = [a for a in out.get("actions") or [] if (a or {}).get("type") in MARKER_ACTIONS]
+            if held and say:
+                place = next((a for a in held if a["type"] == "set_blip" and a.get("label")
+                              and a.get("x") is not None and a.get("y") is not None), None)
+                if busy and "WANTED" not in event:
+                    place = None  # on an agreed task: no new offers
+                fixed = honest_marker_line(say, place["label"] if place else "")
+                if fixed != say:
+                    log(f"event line corrected (nothing was marked): {fixed!r}")
+                    say = fixed
+                if place:
+                    self._offer = {**place, "at": time.time()}
             if not say:
                 return
             self.history += [{"role": "user", "content": f"(event: {event[:160]})"},
@@ -968,7 +1020,7 @@ class Bridge:
         # no marker changes on her own: she offers, they say yes (an arrival used to re-mark a new safe unasked, and
         # a run's marker is held until they say the step is done)
         acts = [a for a in out.get("actions") or [] if (a or {}).get("type") not in
-                ("look", "search_web", "set_blip", "queue_stop", "clear_blip", "clear_run")]
+                ("look", "search_web", *MARKER_ACTIONS)]
         await self.run_actions(acts)
         await self.speak(say)
 
@@ -1289,6 +1341,7 @@ class Bridge:
             t = a.get("type")
             try:
                 if t == "set_blip" and a.get("x") is not None and a.get("y") is not None:
+                    self._offer = None
                     # in the background: a safe swap waits 2.5 s, and her reply shouldn't wait for it
                     asyncio.create_task(self.mark_and_route(float(a["x"]), float(a["y"]), float(a.get("z") or 0),
                                                             a.get("label") or ""))

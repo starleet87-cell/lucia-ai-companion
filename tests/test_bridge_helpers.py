@@ -71,6 +71,73 @@ class MarkerTest(unittest.TestCase):
                           "NATIVE _0x43D5F41AED047FF0 f:-989.0 f:1405.0 f:0.0 i:0"])
 
 
+class HonestMarkerTest(unittest.TestCase):
+    """On her own events Lucia can't touch the marker: she must ask, never claim, and "yes" must mark that place."""
+
+    def fix(self, say, offer=""):
+        import lucia_bridge
+        return lucia_bridge.honest_marker_line(say, offer)
+
+    def test_claims_become_an_offer(self):
+        self.assertEqual(self.fix("Pay 'n' Spray is 870 meters behind us. I marked it.", "Pay 'n' Spray"),
+                         "Pay 'n' Spray is 870 meters behind us. Want me to mark it?")
+        self.assertEqual(self.fix("It's a mile west. I marked it, so cut through the alleys.", "x"),
+                         "It's a mile west. Cut through the alleys. Want me to mark it?")
+        self.assertEqual(self.fix("The safe has code 4124, and I've marked it for you.", "x"),
+                         "The safe has code 4124. Want me to mark it?")
+        self.assertEqual(self.fix("Skip the Pay 'n' Spray, I cleared the marker. Nice driving."),
+                         "Skip the Pay 'n' Spray. Nice driving.")
+        self.assertEqual(self.fix("I marked it.", "ATM - Salton"), "Want me to mark ATM - Salton?")
+
+    def test_honest_lines_stay(self):
+        for s in ("It's close by. Want me to mark it?", "If you want, I'll mark it.", "I'll set you up.",
+                  "I cleared my schedule for you."):
+            self.assertEqual(self.fix(s), s)
+
+    def event(self, text, task=None):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest import mock
+        import lucia_bridge
+        b = lucia_bridge.Bridge.__new__(lucia_bridge.Bridge)
+        spoken, marked = [], []
+        spray = {"type": "set_blip", "x": -1571, "y": -1632, "z": 0, "label": "Pay 'n' Spray - Salton"}
+
+        async def reply(_system, _messages, **_k):
+            return {"say": "Cops! The Pay 'n' Spray is behind us. I marked it.", "actions": [dict(spray)]}
+
+        async def speak(line, **_k):
+            spoken.append(line)
+
+        async def mark(x, y, z, label):
+            marked.append(label)
+
+        async def go():
+            b.lock = asyncio.Lock()
+            await b.proactive(text, "high")
+
+        b.args, b.state, b.history = SimpleNamespace(), {}, []
+        b.guide = SimpleNamespace(target=None, busy_with=lambda _s: task)
+        b.backend, b.speak, b.mark_and_route = SimpleNamespace(name="test", reply=reply), speak, mark
+        with mock.patch.object(lucia_bridge, "log"), \
+                mock.patch.object(lucia_bridge.Bridge, "companion", "Lucia"), \
+                mock.patch.object(lucia_bridge.Bridge, "context_block", lambda *_a: ""):
+            asyncio.run(go())
+        self.assertEqual(marked, [])
+        return spoken[0], getattr(b, "_offer", None)
+
+    def test_wanted_event_offers_and_holds_the_place(self):
+        for task in (None, "Antique store"):
+            said, offer = self.event("Their WANTED level just rose to 2 stars (in a car).", task)
+            self.assertEqual(said, "Cops! The Pay 'n' Spray is behind us. Want me to mark it?")
+            self.assertEqual((offer["label"], offer["x"], offer["y"]), ("Pay 'n' Spray - Salton", -1571, -1632))
+
+    def test_no_other_offers_during_a_task(self):
+        said, offer = self.event("Their HEALTH just dropped low.", "Antique store")
+        self.assertEqual(said, "Cops! The Pay 'n' Spray is behind us.")
+        self.assertIsNone(offer)
+
+
 class SecretScanTest(unittest.TestCase):
     def test_repo_is_clean(self):
         import subprocess
