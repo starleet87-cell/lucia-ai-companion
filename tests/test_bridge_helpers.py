@@ -138,6 +138,54 @@ class HonestMarkerTest(unittest.TestCase):
         self.assertIsNone(offer)
 
 
+class FollowUpTest(unittest.TestCase):
+    """A place found by name must end in a marker on that place, also when the name only turned up online."""
+
+    def ask(self, replies):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest import mock
+        import lucia_bridge
+        from atlas import Atlas
+        b = lucia_bridge.Bridge.__new__(lucia_bridge.Bridge)
+        prompts = []
+
+        async def reply(_system, messages, **_k):
+            prompts.append(messages[-1]["content"])
+            return replies.pop(0)
+
+        async def send(_line):
+            pass
+
+        b.state, b.last_places, b.guide = {"pos": [0, 0, 0], "fwd": [0, 1]}, [], None
+        b.atlas = Atlas(helpers.make_map_data())
+        b.backend, b.send, b.push = SimpleNamespace(name="test", reply=reply), send, lambda *_a, **_k: None
+        with mock.patch.object(lucia_bridge, "log"):
+            out = asyncio.run(b.follow_up("", [{"role": "user", "content": "q"}], replies.pop(0), "game", ""))
+        return out, prompts
+
+    @staticmethod
+    def act(kind, label, say="..."):
+        return {"say": say, "actions": [{"type": kind, "x": None, "y": None, "z": None, "label": label}]}
+
+    def test_find_place_gets_coordinates(self):
+        out, prompts = self.ask([self.act("find_place", "Aunties Place"), self.act("set_blip", "Auntie's Place")])
+        self.assertIn("(-989,1405,0)", prompts[0])
+        self.assertEqual([a["type"] for a in out["actions"]], ["set_blip"])
+
+    def test_name_found_online_is_looked_up(self):
+        out, prompts = self.ask([self.act("search_web", "rainbow roof"),
+                                 self.act("find_place", "Parlor Apartments", "Elevator to the roof."),
+                                 self.act("set_blip", "Parlor Apartments")])
+        self.assertIn("(9000,10,0)", prompts[1])
+        self.assertIn("Elevator to the roof.", prompts[1])
+        self.assertEqual(out["actions"][0]["type"], "set_blip")
+
+    def test_never_loops(self):
+        out, prompts = self.ask([self.act("find_place", "x")] * 5)
+        self.assertEqual((len(prompts), out["actions"]), (2, []))
+
+
 class SecretScanTest(unittest.TestCase):
     def test_repo_is_clean(self):
         import subprocess

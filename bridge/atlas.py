@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections import Counter
 from pathlib import Path
 
 CREDITS = ("GTA VI Landmarks Data (CC BY 4.0) - https://map.gtadb.org; "
@@ -76,6 +77,15 @@ SYNONYMS: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
 # step-by-step chains: shown whole and in their order (start -> ... -> finish), never just "the 3 nearest"
 ORDERED_CATS = {"vice city portal"}
 
+# a kind of place with this few entries (the five 1010 murals) is listed whole when it's asked for by name: "the 3
+# nearest" cut the very mural the player wanted, and she said she had no pin for it
+SMALL_SET = 8
+
+# Open GTA 6 Map's 1010 murals have no how-to; GTAVIMap has the hints without coordinates. Paired by the building each
+# hint names (Parlor Apartments, New Quay Plaza, Piker Financial Center, the metro station), the fifth by elimination.
+MURAL_HINTS = {"mural-003": "mural_1010_01", "mural-004": "mural_1010_02", "mural-005": "mural_1010_03",
+               "mural-001": "mural_1010_04", "mural-002": "mural_1010_05"}
+
 # one nearest place per category, always shown (what's around you)
 AROUND = ("ammu-nation", "gun store", "clothes shop", "mod shop", "pay 'n' spray", "gas station", "hospital",
           "hunting", "rare car", "standout vehicle", "safe", "gang operation", "side mission", "race")
@@ -125,6 +135,10 @@ class Atlas:
                 self._add(v[0], cat, _num(v[1][0]), _num(v[1][1]), 0.0, note, "gtadb", rw)
         except Exception as e:  # noqa: BLE001
             print(f"atlas: gtadb not loaded: {e}")
+        try:
+            hints = json.loads((d / "gtavimap/en.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            hints = {}
         try:  # Open GTA 6 Map: map units -> world units
             for v in json.loads((d / "og6/locations.json").read_text(encoding="utf-8")):
                 x, y = _num(v.get("x")), _num(v.get("y"))
@@ -133,6 +147,9 @@ class Atlas:
                 desc = v.get("description") or ""
                 if v.get("area"):
                     desc = f"{v['area']}. {desc}" if desc else v["area"]
+                how = hints.get(f"base.{MURAL_HINTS.get(v.get('id'), '')}.hint")
+                if how:
+                    desc = f"{desc} {how}" if desc.endswith(".") else f"{desc}. {how}"
                 self._add(v.get("name"), (v.get("type") or "place").lower(), x * 32 - 16384, 16384 - y * 32, 0.0,
                           desc, "og6")
         except Exception as e:  # noqa: BLE001
@@ -237,12 +254,49 @@ class Atlas:
         if chain:
             return chain + [it for it in named[:3] if it not in chain]
         out, per = [], {}
+        whole = self.small_sets(q)
         for it in named[:4] + by_cat:
             key = it["c"].split(":")[0]
-            if per.get(key, 0) >= 3 or any(o["n"] == it["n"] and abs(o["x"] - it["x"]) < 30 for o in out):
+            if per.get(key, 0) >= (SMALL_SET if it["c"] in whole else 3) or any(o["n"] == it["n"] and abs(o["x"] - it["x"]) < 30 for o in out):
                 continue
             per[key] = per.get(key, 0) + 1
             out.append(it)
+            if len(out) >= limit:
+                break
+        return out
+
+    def small_sets(self, q: str) -> set[str]:
+        """Categories named in the question that have only a few places in all."""
+        if not hasattr(self, "_cat_n"):
+            self._cat_n = Counter(it["c"] for it in self.items)
+        qw = {w.rstrip("s") for w in re.findall(r"[a-z]+", q.lower()) if len(w) >= 4 and w not in STOP}
+        return {c for c, n in self._cat_n.items()
+                if n <= SMALL_SET and qw & {w.rstrip("s") for w in re.findall(r"[a-z]+", c) if len(w) >= 4}}
+
+    @staticmethod
+    def _name_words(text: str) -> set[str]:
+        words = re.findall(r"[a-z0-9&]+", text.lower().replace("'s", "").replace("'", ""))
+        return {w.rstrip("s") if len(w) > 3 else w for w in words if len(w) >= 3 and w not in STOP}
+
+    def lookup(self, name: str, pos, limit: int = 6) -> list[dict]:
+        """Places by name, best match first (search() goes by kind and distance). Rare words count most, so
+        "1010 mural Loophole Architecture Vice City" finds that mural, not everything in Vice City."""
+        if not hasattr(self, "_names"):
+            self._names = [self._name_words(it["n"]) for it in self.items]
+            self._df = Counter(w for ws in self._names for w in ws)
+        want = {w for w in self._name_words(name) if w in self._df}
+        if not want:
+            return []
+        weight = {w: math.log(1 + len(self.items) / self._df[w]) for w in want}
+        scored = [(sum(weight[w] for w in ws & want), it) for ws, it in zip(self._names, self.items) if ws & want]
+        top = max(s for s, _ in scored)
+        scored = [(s, it) for s, it in scored if s >= 0.6 * top]
+        scored.sort(key=lambda si: (-si[0], self._dist(pos, si[1])))
+        out, per = [], Counter()
+        for _s, it in scored:
+            if per[it["n"]] < 2:
+                per[it["n"]] += 1
+                out.append(it)
             if len(out) >= limit:
                 break
         return out
