@@ -36,9 +36,14 @@ Both are protected: changes go through pull requests, CI must pass, and a mainta
   the week's changes to `CHANGELOG.md`. You can also run it by hand: Actions > Weekly release PR > Run workflow.
 - Check that every included pull request was reviewed (they're linked from their numbers), then merge it.
 - Merging runs `release.yml`: it builds the console files on GitHub's servers, tags `vX.Y.Z`, publishes the GitHub
-  release with `lucia_companion.elf`, `shvi_memprobe.elf` and `SHA256SUMS`, and brings `develop` up to date.
+  release with `lucia_companion.elf`, `shvi_memprobe.elf` and `SHA256SUMS`.
   Installers and `lucia update` fetch from the newest release.
 - No changes that week means no release pull request.
+- `main` gets each release as one squashed commit, so `develop` never needs syncing: the job compares contents, and
+  takes `VERSION` and `CHANGELOG.md` from `main`. Release notes come from pull request titles; don't edit those two
+  files on `develop`.
+- Don't fix things directly on `main`. If you had to, merge `main` into `develop` with a merge commit; until then the
+  weekly job stops with an error instead of undoing the fix.
 
 ## One-time repository setup (done when the repository was created)
 

@@ -1,7 +1,7 @@
 name: Release
 
 # When a "Release vX.Y.Z" pull request is merged into main: build the console files, tag vX.Y.Z, publish a GitHub
-# release with the files + SHA256SUMS (the installer downloads them from here), and bring develop up to date.
+# release with the files + SHA256SUMS (the installer downloads them from here).
 on:
   push:
     branches: [main]
@@ -10,7 +10,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 jobs:
   release:
@@ -39,12 +38,3 @@ jobs:
           python3 scripts/next_release.py --notes-only > notes.md
           gh release create "$TAG" --target "$GITHUB_SHA" --title "Lucia $TAG" --notes-file notes.md \
             ps5/bin/lucia_companion.elf ps5/bin/shvi_memprobe.elf ps5/bin/SHA256SUMS
-      - name: Bring develop up to date
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git fetch origin develop
-          if ! { git merge-base --is-ancestor origin/develop HEAD && git push origin HEAD:develop; }; then
-            gh pr create --base develop --head main --title "Sync main into develop after v$(cat VERSION)" \
-              --body "Brings the release commit back into develop." || true
-          fi
