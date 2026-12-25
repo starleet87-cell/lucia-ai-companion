@@ -74,4 +74,4 @@ Each turn the bridge builds `<game_state>` (position, waypoint, marker, nearby p
 the active task or chain, memory, the story so far) and sends it with Lucia's persona (`PERSONA` in
 `lucia_bridge.py`) and the last few messages. The model answers with JSON: `{"say": "...", "actions": [...]}`.
 Actions include `set_blip`, `queue_stop`, `mark_done`, `look` (take a screenshot and answer again with it),
-`search_web` (answer again with web search on), `remember`, `note`, `set_goal` and more (`ACTION_TYPES`).
+`search_web` (answer again with web search on), `find_place` (answer again with the whole map's matches for a name), `remember`, `note`, `set_goal` and more (`ACTION_TYPES`).

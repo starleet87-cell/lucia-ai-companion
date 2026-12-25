@@ -2,6 +2,10 @@
 
 All notable changes, newest first. Releases are weekly (see CONTRIBUTING.md).
 
+## 0.3.0 (2026-12-25)
+
+- Lucia finds places by name in her whole map
+
 ## 0.2.0 (2026-12-21)
 
 - Lucia asks before marking a place on her own events
