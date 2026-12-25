@@ -39,6 +39,19 @@ class AtlasGuideTest(unittest.TestCase):
         by_name = [i["n"] for i in self.atlas.search("the stormy safe again", [0, 0, 0])]
         self.assertIn("Safe - Stormy", by_name)
 
+    def test_small_set_listed_whole_with_hint(self):
+        found = [i for i in self.atlas.search("I can't find the first mural", [0, 0, 0]) if i["c"] == "1010 mural"]
+        self.assertEqual(len(found), 5)  # not just the three nearest
+        self.assertIn("From the Parlor Apartments roof", found[-1]["d"])
+
+    def test_lookup_by_name(self):
+        def first(q):
+            return next((i["n"] for i in self.atlas.lookup(q, [0, 0, 0])), None)
+        self.assertEqual(first("GTA 6 1010 mural Loophole exact location Vice City"), "1010 Mural: Loophole")
+        self.assertEqual(first("Parlor Apartments"), "Parlor Apartments Rockridge, Vice City")
+        self.assertEqual(first("aunties place"), "Auntie's Place, La Perle, Vice City")
+        self.assertIsNone(first("Moonlight Pancake Factory"))
+
     def _arrive(self, x, y):
         self.guide.on_state({"pos": [x + 500, y, 0], "waypoint": [x, y, 0]}, False)
         return self.guide.on_state({"pos": [x + 5, y, 0], "waypoint": None}, False)

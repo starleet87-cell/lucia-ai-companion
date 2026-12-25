@@ -64,6 +64,11 @@ grab, nearest first, with the description's useful details (a safe's code, what'
 Never invent coordinates or places that are not listed (the waypoint, memory, the place lists, or a \
 screenshot). If nothing fitting is listed, say so, or look at their map with the look action (or search_web for how something works).
 Chains: some lists are a sequence (the Vice City portal: start tower, substations 01-12 in order, then the reactor). They're listed in order with each step's details; "the first one" means the first listed. For a chain run, set_blip the next step (one marker at a time; no need to queue the rest). While a chain is in progress, <game_state> shows it as ACTIVE CHAIN with every step's coordinates, [done] steps and the NEXT one: never say a step isn't in your list or that you lost its pin, and don't search online for where a step is. When they say they did the current step ("done", "next"), mark_done it and set_blip the NEXT step.
+Finding a place by name: <game_state> only lists places near them or matching their words, but your map has about \
+20,000. If they want a place that isn't listed, or you know its name from their screen, the journal or the web, use the \
+"find_place" action ("label" = just its name, e.g. "Parlor Apartments") BEFORE saying you don't have it and before \
+searching the web for where it is. You get the matches with coordinates and answer then. Never mark somewhere else as \
+a guess: if find_place has nothing, say you don't have the exact spot, and offer the nearest place you know it's by.
 Marking places: whenever you send them somewhere (or they ask you to mark, take them to, or guide them to a \
 place), add a set_blip action with that place's exact listed coordinates and its name as "label". One marker \
 at a time; it replaces the previous one. Your marker also becomes their GPS destination (route line on the \
@@ -77,6 +82,7 @@ With look, keep "say" to a very short "let me look" style line; the picture come
 Looking things up online: you can't browse by default, but the "search_web" action ("label" = a short search query, e.g. "GTA 6 Vice City portal substation levers") runs a web search and you then answer from the results. Use it when they ask you to look something up / check online, or ask a GTA VI how-to or fact (a secret, an easter egg, how a feature or activity works, a mission tip, a rumour) that your <game_state> and place lists don't answer. Don't use it for where things are near them (use the lists) or for small talk. Put only game words in the query, never anything personal about the player. With search_web keep "say" to a very short "give me a sec, I'll check online" style line; the results come next and you answer then.
 
 Actions (the "actions" array; use [] when none):
+- find_place: look a place up by name in your whole map, "label" = its name (see "Finding a place by name").
 - look: take a snapshot of the player's screen; you get it in your next turn (see "Your eyes").
 - search_web: look something up online, "label" = the search query (see "Looking things up online").
 - radio_next: switch the car radio to the next station (only in a vehicle with a radio, and only if the \
@@ -146,7 +152,7 @@ the nearest Pay 'n' Spray (from the lists) is usually the move; for upgrades, th
 Game advice: you can give general GTA-style tactics (breaking line of sight to lose a wanted level, \
 changing vehicles, hiding, healing up, etc.). It's a game, crime talk inside the game is fine."""
 
-ACTION_TYPES = ["look", "search_web", "radio_next", "radio_skip", "set_blip", "clear_blip", "remember", "forget", "queue_stop",
+ACTION_TYPES = ["look", "search_web", "find_place", "radio_next", "radio_skip", "set_blip", "clear_blip", "remember", "forget", "queue_stop",
                 "clear_run", "mark_done", "not_done", "alerts_on", "alerts_off", "note", "forget_note", "set_goal",
                 "goal_done", "drop_goal", "facts_on", "facts_off"]
 
@@ -806,15 +812,7 @@ class Bridge:
                 out = {"say": "(Lost my train of thought - the bridge couldn't reach the AI. Check the computer.)",
                        "actions": []}
             log(f"[{self.backend.name} {time.time() - t0:.1f}s] Q: {question!r} -> {out}")
-            if any((a or {}).get("type") == "look" for a in out.get("actions") or []):
-                out = await self.look_and_answer(system, messages, out, source, client)
-                if any((a or {}).get("type") == "search_web" for a in out.get("actions") or []):
-                    # she looked, then wanted to check online (a laptop password from the options on screen)
-                    seen = messages[:-1] + [{"role": "user", "content": messages[-1]["content"] + (
-                        f"\n\n(You looked at their screen and said: {ascii_text(out.get('say', ''))[:300]})")}]
-                    out = await self.search_and_answer(system, seen, out, source, client)
-            elif any((a or {}).get("type") == "search_web" for a in out.get("actions") or []):
-                out = await self.search_and_answer(system, messages, out, source, client)
+            out = await self.follow_up(system, messages, out, source, client)
             say = ascii_text(out.get("say", ""))[:400] or "..."
             # History keeps the question without the bulky state block.
             self.history += [{"role": "user", "content": f"Player: {question}"},
@@ -883,6 +881,59 @@ class Bridge:
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
+    async def follow_up(self, system: str, messages: list[dict], out: dict, source: str, client: str) -> dict:
+        """Do what she asked for before answering: look at the screen, search the web (once each), find places by
+        name (twice: a name often only turns up on the screen or online). Each step sees what the earlier ones said."""
+        left = {"look": 1, "find_place": 2, "search_web": 1}
+        steps = {"look": (self.look_and_answer, "You looked at their screen and said"),
+                 "find_place": (self.find_and_answer, "You checked your map and said"),
+                 "search_web": (self.search_and_answer, "You checked online and said")}
+        while True:
+            types = {(a or {}).get("type") for a in out.get("actions") or []}
+            kind = next((k for k in ("look", "find_place", "search_web") if k in types and left[k]), None)
+            if kind is None:
+                break
+            left[kind] -= 1
+            step, did = steps[kind]
+            out = await step(system, messages, out, source, client)
+            messages = messages[:-1] + [{"role": "user", "content": messages[-1]["content"] + (
+                f"\n\n({did}: {ascii_text(out.get('say', ''))[:400]})")}]
+        out["actions"] = [a for a in out.get("actions") or [] if (a or {}).get("type") not in left]
+        return out
+
+    def map_matches(self, names: list[str]) -> list[str]:
+        """Lines for the places in the map databases that match these names, with coordinates."""
+        if not self.atlas or not self.state.get("pos"):
+            return []
+        found: list[dict] = []
+        for n in names:
+            found += [it for it in self.atlas.lookup(n, self.state["pos"]) if it not in found]
+        if found:
+            self.last_places = found[:8]
+        return [self.place_line(it) for it in found[:12]]
+
+    async def find_and_answer(self, system: str, messages: list[dict], first: dict, source: str, client: str) -> dict:
+        """She asked for a place by name: look it up in the whole map and ask again with the matches."""
+        names = [a["label"] for a in first.get("actions") or []
+                 if (a or {}).get("type") == "find_place" and a.get("label")][:3]
+        lines = self.map_matches(names)
+        so_far = ascii_text(first.get("say", ""))[:400]
+        msgs = messages[:-1] + [{"role": "user", "content": messages[-1]["content"] + (
+            (f"\n\n(Not spoken yet, you were going to say: {so_far})" if so_far else "")
+            + f"\n\n<map_lookup>Your map's matches for {', '.join(names) or 'that'}:\n"
+            + ("\n".join(lines) or "  (nothing by that name)")
+            + "\nOnly a match that really is the place they want counts. If one is, set_blip its exact coordinates and "
+              "say how to do it from its description. If none is, say you don't have the exact spot; don't mark a guess."
+              "</map_lookup>")}]
+        t0 = time.time()
+        try:
+            out = await self.backend.reply(system, msgs)
+        except Exception as e:  # noqa: BLE001
+            log(f"LLM error on a map lookup ({self.backend.name}): {e}")
+            return {"say": "I lost my place on the map there. Ask me again in a sec.", "actions": []}
+        log(f"[{self.backend.name} {time.time() - t0:.1f}s] map lookup {names} ({len(lines)} found) -> {out}")
+        return out
+
     async def look_and_answer(self, system: str, messages: list[dict], first: dict, source: str, client: str) -> dict:
         """Lucia asked to look: say her short "let me look" line (not to the Shortcut, which waits for the real
         answer), take a snapshot, and ask again with the picture. The second answer can't ask to look again."""
@@ -900,7 +951,8 @@ class Bridge:
             return {"say": "I tried to look but couldn't grab your screen just now. Try again in a sec.", "actions": []}
         msgs = messages[:-1] + [{"role": "user", "content": messages[-1]["content"] + (
             "\n\n<screenshot>Attached: a snapshot of the player's TV right now. Answer from it. "
-            "Don't use the look action again this turn.</screenshot>")}]
+            "Don't use the look action again this turn. If it shows the name of the place they want, find_place that name."
+            "</screenshot>")}]
         t0 = time.time()
         try:
             out = await self.backend.reply(system, msgs, image_jpeg_b64=img)
@@ -921,12 +973,17 @@ class Bridge:
             await self.send(f"SAY {self.companion}|{quick}")
             self.push("say", speaker=self.companion, text=quick, to=client if source == "web" else "")
             self._last_spoke = time.time()
+        known = self.map_matches([query]) if query else []
         msgs = messages[:-1] + [{"role": "user", "content": messages[-1]["content"] + (
+            ("\n\n<map_lookup>In your own map, by name (trust these coordinates over the web):\n" + "\n".join(known)
+             + "</map_lookup>" if known else "") +
             f"\n\n<web_search>Use the WebSearch tool now to look this up: {query or 'their question'}. Search at "
             "most 3 times. Then answer the player from what you found, spoken, in at most 3 short sentences, in your "
             "own voice: the practical how-to first. If sources disagree or it's unconfirmed, say so briefly. No "
             "story spoilers beyond what they've seen. No links, URLs, site names or source lists in \"say\". Never "
-            "invent coordinates: set_blip only with coordinates from the <game_state> lists. If what you found "
+            "invent coordinates: set_blip only with coordinates from the <game_state> or <map_lookup> lists. If the web "
+            "names a building or spot that isn't listed, add find_place with that name (you answer after that, so put "
+            "what you learned in \"say\"); never mark another place as a guess. If what you found "
             "puts it at or right next to a place listed in <game_state> (a step of the ACTIVE CHAIN, a shop, a "
             "landmark), set_blip that listed place and say it's right there, instead of asking them to find it on "
             "their map. Don't use search_web or look again this turn.</web_search>")}]
@@ -1020,7 +1077,7 @@ class Bridge:
         # no marker changes on her own: she offers, they say yes (an arrival used to re-mark a new safe unasked, and
         # a run's marker is held until they say the step is done)
         acts = [a for a in out.get("actions") or [] if (a or {}).get("type") not in
-                ("look", "search_web", *MARKER_ACTIONS)]
+                ("look", "search_web", "find_place", *MARKER_ACTIONS)]
         await self.run_actions(acts)
         await self.speak(say)
 
